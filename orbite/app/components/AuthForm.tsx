@@ -15,6 +15,8 @@ const TITLES: Record<AuthMode, string> = {
   'reset-password': 'Definir nova senha',
 }
 
+const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/
+
 export default function AuthForm({ mode }: { mode: AuthMode }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -55,6 +57,15 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
         return
       }
 
+      if (mode === 'register' && password !== confirmation) {
+        setError('As senhas não conferem.')
+        return
+      }
+      if (mode === 'register' && !PASSWORD_PATTERN.test(password)) {
+        setError('Use uma senha com pelo menos 8 caracteres, incluindo maiúscula, minúscula, número e símbolo.')
+        return
+      }
+
       const endpoint = mode === 'login'
         ? '/api/auth/login'
         : mode === 'register'
@@ -66,10 +77,10 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
-      const result = await response.json()
+      const result = await response.json().catch(() => null)
 
       if (!response.ok) {
-        setError(result.error || 'Não foi possível concluir a solicitação.')
+        setError(result?.error || `Não foi possível concluir a solicitação (erro ${response.status}).`)
         return
       }
 
@@ -83,7 +94,9 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
           : '/'
         window.location.assign(destination)
       } else if (mode === 'register') {
-        setMessage('Cadastro iniciado. Confirme seu e-mail para ativar a conta e entrar.')
+        setMessage(result?.confirmationRequired === false
+          ? 'Cadastro concluído. Você já pode entrar.'
+          : 'Cadastro iniciado. Confirme seu e-mail para ativar a conta e entrar.')
       } else {
         setMessage('Se o e-mail estiver cadastrado, você receberá um link para redefinir sua senha.')
       }
