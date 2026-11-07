@@ -27,10 +27,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 })
     }
 
-    let body: { messages?: unknown }
+    let body: { messages?: unknown; isSpreadsheet?: unknown } | null
     try {
       body = await req.json()
     } catch {
+      return NextResponse.json({ error: 'Mensagens inválidas' }, { status: 400 })
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'Mensagens inválidas' }, { status: 400 })
     }
     const messages = body?.messages
@@ -39,6 +42,7 @@ export async function POST(req: NextRequest) {
       !Array.isArray(messages) ||
       messages.length === 0 ||
       messages.length > 10 ||
+      (body.isSpreadsheet !== undefined && typeof body.isSpreadsheet !== 'boolean') ||
       messages[messages.length - 1]?.role !== 'user' ||
       messages.some(message =>
         !message ||
@@ -54,44 +58,58 @@ export async function POST(req: NextRequest) {
     const model = process.env.OPENROUTER_MODEL || 'anthropic/claude-sonnet-4-6'
 
     if (!apiKey) {
-      return NextResponse.json({ error: 'Chave de API não configurada' }, { status: 500 })
+      console.error('OPENROUTER_API_KEY não está configurada neste ambiente.')
+      return NextResponse.json({
+        error: 'O serviço de IA não está configurado neste ambiente. Avise o administrador do sistema.',
+        code: 'AI_NOT_CONFIGURED',
+      }, { status: 503 })
     }
 
-    const { data: usage, error: usageError } = await supabase.rpc('increment_questions_used', {
-      p_user_id: user.id,
-      p_question: messages[messages.length - 1].content,
-    })
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('role, questions_used, questions_limit, questions_window_started_at')
+      .eq('id', user.id)
+      .single()
+    if (profileError) {
+      console.error('Falha ao carregar o perfil para verificar o limite:', profileError)
+      return NextResponse.json({ error: 'Não foi possível verificar o plano da conta.' }, { status: 500 })
+    }
 
-    if (usageError?.message === 'LIMIT_REACHED') {
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('questions_used, questions_limit, questions_window_started_at')
-        .eq('id', user.id)
-        .single()
-      if (profileError) {
-        console.error('Falha ao carregar o limite de perguntas:', profileError)
-        return NextResponse.json({ error: 'Não foi possível verificar o limite de perguntas.' }, { status: 500 })
-      }
+    const { data: planData, error: planError } = await supabase.rpc('get_current_plan')
+    if (planError) {
+      console.error('Falha ao carregar o plano do escritório:', planError)
+      return NextResponse.json({ error: 'Não foi possível verificar o plano da conta.' }, { status: 500 })
+    }
+    const plan = Array.isArray(planData) ? planData[0] : null
+    if (!plan) {
+      console.error('O Supabase não retornou o plano do escritório.')
+      return NextResponse.json({ error: 'Não foi possível verificar o plano da conta.' }, { status: 500 })
+    }
+
+    if (body.isSpreadsheet === true && profile.role !== 'admin' && plan.plan === 'free') {
+      return NextResponse.json({
+        error: 'A leitura de planilhas está disponível nos planos Essencial, Profissional e Corporativo.',
+        code: 'PLAN_REQUIRED',
+      }, { status: 403 })
+    }
+
+    const resetAt = profile.questions_window_started_at
+      ? new Date(profile.questions_window_started_at).getTime() + 24 * 60 * 60 * 1000
+      : Number.NaN
+    const windowExpired = !Number.isFinite(resetAt) || resetAt <= Date.now()
+    if (
+      profile.role !== 'admin' &&
+      plan.plan === 'free' &&
+      !windowExpired &&
+      profile.questions_used >= profile.questions_limit
+    ) {
       return NextResponse.json({
         error: 'Você atingiu o limite de perguntas do seu plano.',
         code: 'LIMIT_REACHED',
         questions_used: profile.questions_used,
         questions_limit: profile.questions_limit,
-        questions_reset_at: profile.questions_window_started_at
-          ? new Date(new Date(profile.questions_window_started_at).getTime() + 15 * 60 * 60 * 1000).toISOString()
-          : null,
+        questions_reset_at: new Date(resetAt).toISOString(),
       }, { status: 429 })
-    }
-
-    if (usageError) {
-      console.error('Falha ao registrar pergunta:', usageError)
-      return NextResponse.json({ error: 'Não foi possível registrar a pergunta.' }, { status: 500 })
-    }
-
-    const questionUsage = usage?.[0]
-    if (!questionUsage) {
-      console.error('A função de limite não retornou o uso atualizado.')
-      return NextResponse.json({ error: 'Não foi possível verificar o limite de perguntas.' }, { status: 500 })
     }
 
     let response: Response
@@ -117,26 +135,58 @@ export async function POST(req: NextRequest) {
       })
     } catch (error) {
       console.error('Falha ao conectar à API do modelo:', error)
-      return NextResponse.json({ error: 'Não foi possível obter uma resposta. Tente novamente.' }, {
+      return NextResponse.json({ error: 'O serviço de IA não respondeu. Tente novamente em instantes.' }, {
         status: 502,
-        headers: {
-          'X-Questions-Used': String(questionUsage.questions_used),
-          'X-Questions-Limit': String(questionUsage.questions_limit),
-          'X-Questions-Reset-At': String(questionUsage.questions_reset_at ?? ''),
-        },
       })
     }
 
     if (!response.ok) {
-      console.error('Falha na API do modelo:', response.status, await response.text())
-      return NextResponse.json({ error: 'Não foi possível obter uma resposta. Tente novamente.' }, {
+      console.error('A API do modelo recusou a solicitação:', response.status)
+      return NextResponse.json({
+        error: `O serviço de IA recusou a solicitação (HTTP ${response.status}). Tente novamente ou avise o suporte.`,
+      }, {
         status: 502,
-        headers: {
-          'X-Questions-Used': String(questionUsage.questions_used),
-          'X-Questions-Limit': String(questionUsage.questions_limit),
-          'X-Questions-Reset-At': String(questionUsage.questions_reset_at ?? ''),
-        },
       })
+    }
+
+    const { data: usage, error: usageError } = await supabase.rpc('increment_questions_used', {
+      p_user_id: user.id,
+      p_question: messages[messages.length - 1].content,
+    })
+
+    if (usageError?.message === 'LIMIT_REACHED') {
+      await response.body?.cancel()
+      const { data: currentProfile, error: currentProfileError } = await supabase
+        .from('profiles')
+        .select('questions_used, questions_limit, questions_window_started_at')
+        .eq('id', user.id)
+        .single()
+      if (currentProfileError) {
+        console.error('Falha ao carregar o limite atualizado de perguntas:', currentProfileError)
+        return NextResponse.json({ error: 'Não foi possível verificar o limite de perguntas.' }, { status: 500 })
+      }
+      return NextResponse.json({
+        error: 'Você atingiu o limite de perguntas do seu plano.',
+        code: 'LIMIT_REACHED',
+        questions_used: currentProfile.questions_used,
+        questions_limit: currentProfile.questions_limit,
+        questions_reset_at: currentProfile.questions_window_started_at
+          ? new Date(new Date(currentProfile.questions_window_started_at).getTime() + 24 * 60 * 60 * 1000).toISOString()
+          : null,
+      }, { status: 429 })
+    }
+
+    if (usageError) {
+      await response.body?.cancel()
+      console.error('Falha ao registrar pergunta:', usageError)
+      return NextResponse.json({ error: 'Não foi possível registrar a pergunta.' }, { status: 500 })
+    }
+
+    const questionUsage = usage?.[0]
+    if (!questionUsage) {
+      await response.body?.cancel()
+      console.error('A função de limite não retornou o uso atualizado.')
+      return NextResponse.json({ error: 'Não foi possível verificar o limite de perguntas.' }, { status: 500 })
     }
 
     // Streaming
@@ -178,7 +228,7 @@ export async function POST(req: NextRequest) {
         'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'no-cache',
         'X-Questions-Used': String(questionUsage.questions_used),
-        'X-Questions-Limit': String(questionUsage.questions_limit),
+        'X-Questions-Limit': String(questionUsage.questions_limit ?? ''),
         'X-Questions-Reset-At': String(questionUsage.questions_reset_at ?? ''),
       }
     })

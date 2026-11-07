@@ -1,11 +1,13 @@
 'use client'
+import ExcelJS from 'exceljs'
+import Image from 'next/image'
 import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import SupportContact from './components/SupportContact'
 import { createClient } from '@/lib/supabase/client'
 import styles from './page.module.css'
 
-const QUESTIONS_WINDOW_MS = 15 * 60 * 60 * 1000
+const QUESTIONS_WINDOW_MS = 24 * 60 * 60 * 1000
 
 type Message = {
   id: string
@@ -55,9 +57,13 @@ export default function Home() {
   const [loading, setLoading] = useState(false)
   const [alertVisible, setAlertVisible] = useState(true)
   const [sheetData, setSheetData] = useState<{ name: string; content: string } | null>(null)
+  const [sheetError, setSheetError] = useState<string | null>(null)
   const [questionsUsed, setQuestionsUsed] = useState<number | null>(null)
   const [questionsLimit, setQuestionsLimit] = useState<number | null>(null)
   const [isAdmin, setIsAdmin] = useState(false)
+  const [currentPlan, setCurrentPlan] = useState<string | null>(null)
+  const [teamMemberCount, setTeamMemberCount] = useState<number | null>(null)
+  const [teamMemberLimit, setTeamMemberLimit] = useState<number | null>(null)
   const [questionsResetAt, setQuestionsResetAt] = useState<number | null>(null)
   const [limitModalVisible, setLimitModalVisible] = useState(false)
   const chatRef = useRef<HTMLDivElement>(null)
@@ -74,7 +80,8 @@ export default function Home() {
     let active = true
     void (async () => {
       try {
-        const { data, error } = await createClient()
+        const supabase = await createClient()
+        const { data, error } = await supabase
           .from('profiles')
           .select('role, questions_used, questions_limit, questions_window_started_at')
           .single()
@@ -82,7 +89,17 @@ export default function Home() {
           console.error('Falha ao carregar o limite de perguntas:', error)
           return
         }
+        const { data: planData, error: planError } = await supabase.rpc('get_current_plan')
+        if (planError) {
+          console.error('Falha ao carregar o plano do escritório:', planError)
+          return
+        }
+        const plan = Array.isArray(planData) ? planData[0] : null
         if (active && data) {
+          if (!plan) {
+            console.error('O Supabase não retornou o plano do escritório.')
+            return
+          }
           const windowStartedAt = data.questions_window_started_at
             ? Date.parse(data.questions_window_started_at)
             : Number.NaN
@@ -90,10 +107,15 @@ export default function Home() {
           const windowExpired = resetAt !== null && resetAt <= Date.now()
           const admin = data.role === 'admin'
           setIsAdmin(admin)
+          setCurrentPlan(plan.plan)
+          setTeamMemberCount(plan.member_count)
+          setTeamMemberLimit(plan.member_limit)
           setQuestionsUsed(windowExpired ? 0 : data.questions_used)
           setQuestionsLimit(data.questions_limit)
-          setQuestionsResetAt(admin || windowExpired ? null : resetAt)
-          if (!admin && !windowExpired && data.questions_used >= data.questions_limit) setLimitModalVisible(true)
+          setQuestionsResetAt(admin || plan.plan !== 'free' || windowExpired ? null : resetAt)
+          if (!admin && plan.plan === 'free' && !windowExpired && data.questions_used >= data.questions_limit) {
+            setLimitModalVisible(true)
+          }
         }
       } catch (error) {
         console.error('Falha ao carregar o limite de perguntas:', error)
@@ -126,15 +148,68 @@ export default function Home() {
     }
   }
 
-  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = (ev) => {
-      setSheetData({ name: file.name, content: ev.target?.result as string })
+
+    setSheetError(null)
+    if (currentPlan === 'free' && !isAdmin) {
+      setSheetError('A leitura de planilhas está disponível nos planos Essencial, Profissional e Corporativo.')
+      e.target.value = ''
+      return
     }
-    reader.readAsText(file)
+    if (file.size > 5 * 1024 * 1024) {
+      setSheetError('O arquivo deve ter no máximo 5 MB.')
+      e.target.value = ''
+      return
+    }
+
+    try {
+      const extension = file.name.split('.').pop()?.toLowerCase()
+      let content: string
+      if (extension === 'xlsx') {
+        const workbook = new ExcelJS.Workbook()
+        await workbook.xlsx.load(await file.arrayBuffer())
+        const worksheet = workbook.worksheets[0]
+        if (!worksheet) throw new Error('A planilha não contém nenhuma aba com dados.')
+
+        const rows: string[] = []
+        const rowLimit = Math.min(worksheet.rowCount, 100)
+        const columnLimit = Math.min(worksheet.actualColumnCount, 30)
+        for (let rowNumber = 1; rowNumber <= rowLimit; rowNumber++) {
+          const row = worksheet.getRow(rowNumber)
+          rows.push(
+            Array.from({ length: columnLimit }, (_, index) =>
+              row.getCell(index + 1).text.replace(/\s+/g, ' ').trim(),
+            ).join('\t'),
+          )
+        }
+        content = rows.join('\n')
+        if (worksheet.rowCount > rowLimit || worksheet.actualColumnCount > columnLimit) {
+          content += '\n[Análise limitada às primeiras 100 linhas e 30 colunas.]'
+        }
+      } else if (extension === 'csv' || extension === 'txt') {
+        content = (await file.text()).replace(/^\uFEFF/, '')
+      } else {
+        throw new Error('Formato não suportado. Envie arquivos .xlsx, .csv ou .txt.')
+      }
+
+      if (!content.trim()) throw new Error('O arquivo não contém dados para análise.')
+      setSheetData({ name: file.name, content })
+    } catch (error) {
+      console.error('Falha ao ler a planilha:', error)
+      setSheetData(null)
+      setSheetError(error instanceof Error ? error.message : 'Não foi possível ler o arquivo.')
+    }
+
     e.target.value = ''
+  }
+
+  function getSheetQuestion(content: string, text: string, fileName: string) {
+    const prefix = `Analise esta planilha fiscal (${fileName}):\n\n`
+    const suffix = `\n\nPergunta: ${text || 'O que há de relevante nos dados fiscais desta planilha?'}`
+    const excerpt = content.slice(0, Math.max(0, 8000 - prefix.length - suffix.length))
+    return `${prefix}${excerpt}${suffix}`
   }
 
   function setFeedback(id: string, type: 'positive' | 'negative') {
@@ -144,7 +219,13 @@ export default function Home() {
   async function sendMessage(overrideText?: string) {
     const text = overrideText ?? input.trim()
     if ((!text && !sheetData) || loading) return
-    if (questionsUsed !== null && questionsLimit !== null && questionsUsed >= questionsLimit) {
+    const isSpreadsheet = sheetData !== null
+    if (isSpreadsheet && text.length > 7500) {
+      setSheetError('Para analisar uma planilha, a pergunta deve ter até 7.500 caracteres.')
+      return
+    }
+    if (currentPlan === 'free' && !isAdmin &&
+      questionsUsed !== null && questionsLimit !== null && questionsUsed >= questionsLimit) {
       setLimitModalVisible(true)
       return
     }
@@ -155,8 +236,9 @@ export default function Home() {
 
     if (sheetData) {
       userContent = `📊 Planilha: ${sheetData.name}`
-      userPrompt = `Analise esta planilha fiscal:\n\n${sheetData.content.slice(0, 4000)}\n\nPergunta: ${text || 'O que há de relevante nos dados fiscais desta planilha?'}`
+      userPrompt = getSheetQuestion(sheetData.content, text, sheetData.name)
       setSheetData(null)
+      setSheetError(null)
     }
 
     const userMsg: Message = { id, role: 'user', content: userContent }
@@ -176,7 +258,7 @@ export default function Home() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: history }),
+        body: JSON.stringify({ messages: history, isSpreadsheet }),
       })
 
       if (res.status === 429) {
@@ -190,6 +272,7 @@ export default function Home() {
           setLoading(false)
           return
         }
+        if (typeof result.error === 'string') throw new Error(result.error)
       }
 
       const usedHeader = res.headers.get('X-Questions-Used')
@@ -205,7 +288,16 @@ export default function Home() {
         if (used >= limit) setLimitModalVisible(true)
       }
 
-      if (!res.ok) throw new Error('Erro na resposta')
+      if (!res.ok) {
+        let errorMessage = `Não foi possível obter uma resposta (erro ${res.status}).`
+        try {
+          const result: { error?: unknown } = await res.json()
+          if (typeof result.error === 'string') errorMessage = result.error
+        } catch (error) {
+          console.error('Não foi possível ler o erro retornado pelo chat:', error)
+        }
+        throw new Error(errorMessage)
+      }
 
       if (!res.body) throw new Error('Resposta vazia do servidor.')
       const reader = res.body.getReader()
@@ -226,9 +318,16 @@ export default function Home() {
         m.id === aiId ? { ...m, content: full, citation } : m
       ))
 
-    } catch {
+    } catch (error) {
       setMessages(prev => prev.map(m =>
-        m.id === aiId ? { ...m, content: 'Erro ao conectar. Verifique sua conexão e tente novamente.' } : m
+        m.id === aiId
+          ? {
+              ...m,
+              content: error instanceof Error
+                ? error.message
+                : 'Não foi possível enviar a mensagem. Tente novamente.',
+            }
+          : m
       ))
     }
 
@@ -247,34 +346,49 @@ export default function Home() {
   }
 
   const showWelcome = messages.length === 0
-  const questionLimitReached = questionsUsed !== null &&
+  const questionLimitReached = currentPlan === 'free' &&
+    questionsUsed !== null &&
     questionsLimit !== null &&
     !isAdmin &&
     questionsUsed >= questionsLimit
+  const planNames: Record<string, string> = {
+    free: 'Básico',
+    essential: 'Essencial',
+    professional: 'Profissional',
+    corporate: 'Corporativo',
+  }
 
   return (
     <div className={styles.wrap}>
       {/* HEADER */}
       <header className={styles.header}>
         <div className={styles.logo}>
-          <div className={styles.logoIcon}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="4"/>
-              <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-            </svg>
-          </div>
+          <Image src="/orbite.svg" alt="" width={38} height={38} className={styles.logoIcon} priority />
           <span className={styles.logoName}>Orb<span>ite</span></span>
         </div>
         <div className={styles.headerTagline}>
           <strong>Não é um chatbot genérico.</strong>
           Respostas com base na legislação vigente, sempre com fonte.
         </div>
-        {questionsUsed !== null && questionsLimit !== null && (
+        {currentPlan !== null && (
           <div className={styles.questionCounter} aria-live="polite">
-            {isAdmin ? 'Administrador · sem limite de uso' : `Perguntas: ${questionsUsed} / ${questionsLimit}`}
+            {isAdmin
+              ? 'Administrador · sem limite de uso'
+              : currentPlan === 'free'
+                ? `Acesso ${planNames[currentPlan]} · ${questionsUsed ?? 0}/${questionsLimit ?? 10} perguntas · equipe ${teamMemberCount ?? 1}/1`
+                : `Plano ${planNames[currentPlan] ?? currentPlan} · perguntas ilimitadas · equipe ${teamMemberCount ?? 1}/${teamMemberLimit ?? '∞'}`}
           </div>
         )}
         <SupportContact variant="header" />
+        <a
+          className={styles.landingLink}
+          href="https://orbite-lp.vercel.app/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Conheça a Orbite
+          <span aria-hidden="true">↗</span>
+        </a>
         <div className={styles.headerBadge}>
           <div className={styles.dot} />
           Assistente Fiscal
@@ -389,11 +503,26 @@ export default function Home() {
             <button onClick={() => setSheetData(null)}>×</button>
           </div>
         )}
+        {sheetError && <p className={styles.sheetError} role="alert">{sheetError}</p>}
         <div className={styles.inputRow}>
-          <button className={styles.uploadBtn} onClick={() => fileRef.current?.click()} title="Importar planilha">
+          <button
+            className={styles.uploadBtn}
+            onClick={() => fileRef.current?.click()}
+            disabled={currentPlan === 'free' && !isAdmin}
+            title={currentPlan === 'free' && !isAdmin
+              ? 'Leitura de planilhas disponível nos planos pagos'
+              : 'Importar .xlsx, .csv ou .txt (máx. 5 MB)'}
+          >
             📊
           </button>
-          <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls,.txt" style={{ display: 'none' }} onChange={handleFile} />
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,.xlsx,.txt"
+            disabled={currentPlan === 'free' && !isAdmin}
+            style={{ display: 'none' }}
+            onChange={handleFile}
+          />
           <div className={styles.inputWrap}>
             <textarea
               ref={textareaRef}
@@ -435,7 +564,7 @@ export default function Home() {
               Seu limite gratuito será renovado automaticamente
               {questionsResetAt !== null
                 ? ` em ${new Date(questionsResetAt).toLocaleString('pt-BR')}.`
-                : ' após 15 horas.'}
+                : ' após 24 horas.'}
             </p>
             <p>Entre em contato com o suporte:</p>
             <p>WhatsApp +55 11 91247-0733<br />E-mail campelosystems@gmail.com</p>
