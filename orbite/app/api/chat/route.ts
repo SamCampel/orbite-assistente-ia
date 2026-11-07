@@ -8,9 +8,11 @@ REGRAS ABSOLUTAS:
 2. Se não houver base legal definida, diga: "Esta questão ainda não tem definição normativa publicada. Recomendo aguardar orientação do [órgão competente]."
 3. Nunca invente alíquotas, prazos ou valores
 4. Use linguagem clara para contadores, estruture com tópicos quando necessário
-5. Ao final de CADA resposta, inclui obrigatoriamente: "Base legal: [Lei/Artigo citado]". O texto deve começar com a frase "Base legal:" (sem emoji) e ser seguido pelo código de lei ou artigo normativo.
+5. Ao final de CADA resposta, inclua obrigatoriamente uma última linha no formato: "Base legal: [Lei nº/Artigo citado]". Cite sempre o diploma e o artigo específico (ex.: "LC 214/2025, art. X"), nunca apenas o nome geral da lei.
+6. Se você não tiver certeza do artigo, da alíquota ou do prazo, diga explicitamente que não tem certeza e indique qual norma o usuário deve consultar. Nunca preencha lacunas com suposições.
+7. Responda de forma completa: não deixe frases ou listas pela metade. Se a pergunta for ampla, organize a resposta em tópicos curtos e conclua com a Base legal.
 
-Quando receber dados de planilha, analise e explique em linguagem contábil clara o que encontrou, sempre com base legal quando aplicável.
+Quando receber dados de planilha, analise e explique em linguagem contábil clara o que encontrou, sempre com base legal quando aplicável. Se os dados estiverem incompletos ou ambíguos, diga o que falta antes de concluir.
 
 Temas de especialidade:
 - IBS (substitui ICMS e ISS) e CBS (substitui PIS, Cofins e IPI) — EC 132/2023, LC 214/2025
@@ -128,8 +130,8 @@ export async function POST(req: NextRequest) {
             { role: 'system', content: SYSTEM_PROMPT },
             ...messages.slice(-10)
           ],
-          max_tokens: 1500,
-          temperature: 0.3,
+          max_tokens: 4000,
+          temperature: 0.2,
           stream: true,
         }),
       })
@@ -214,9 +216,19 @@ export async function POST(req: NextRequest) {
             if (!trimmed || trimmed === 'data: [DONE]') continue
             if (!trimmed.startsWith('data: ')) continue
 
-            const json = JSON.parse(trimmed.slice(6))
-            const delta = json.choices?.[0]?.delta?.content
-            if (delta) controller.enqueue(encoder.encode(delta))
+            let json: { choices?: Array<{ delta?: { content?: unknown }; finish_reason?: string | null }> }
+            try {
+              json = JSON.parse(trimmed.slice(6))
+            } catch {
+              console.error('Linha de stream malformada ignorada.')
+              continue
+            }
+            const choice = json.choices?.[0]
+            const delta = choice?.delta?.content
+            if (typeof delta === 'string' && delta) controller.enqueue(encoder.encode(delta))
+            if (choice?.finish_reason === 'length') {
+              controller.enqueue(encoder.encode('\n\nA resposta foi cortada pelo limite de tamanho. Faça uma pergunta mais específica para receber o restante.'))
+            }
           }
         }
         controller.close()
