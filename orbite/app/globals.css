@@ -18,11 +18,29 @@
   --glass-border: rgba(255,255,255,0.08);
   --radius: 12px;
   --font: -apple-system, 'Inter', BlinkMacSystemFont, sans-serif;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); }
 
+/* Subtle ambient gradient for the whole page */
+html::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(245,158,11,0.04), transparent 60%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Thin scrollbars */
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--elevated); border-radius: 4px; }
 * { scrollbar-width: thin; scrollbar-color: var(--elevated) transparent; }
+
+/* Focus-visible ring — âmbar, offset 3px */
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}

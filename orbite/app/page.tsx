@@ -1,13 +1,18 @@
 'use client'
 import ExcelJS from 'exceljs'
-import Image from 'next/image'
 import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import SupportContact from './components/SupportContact'
+import { CheckCircle, Shield, FileText, ChartBar, ClipboardCheck, ChartIcon, UploadCloud, Warning, ArrowRight, Close } from './components/icons'
 import { createClient } from '@/lib/supabase/client'
 import styles from './page.module.css'
 
 const QUESTIONS_WINDOW_MS = 24 * 60 * 60 * 1000
+const MAX_ROWS = 100
+const MAX_COLUMNS = 30
+const MAX_EXCERPT_CHARS = 8000
+const MAX_TEXT_LENGTH = 7500
+const MAX_FILE_SIZE = 5 * 1024 * 1024
 
 type Message = {
   id: string
@@ -18,37 +23,9 @@ type Message = {
   feedback?: 'positive' | 'negative'
 }
 
-const SUGGESTIONS = [
-  { label: 'Simples Nacional', text: 'Qual a diferença entre o Simples híbrido e puro em 2027?' },
-  { label: 'IBS / CBS', text: 'Como funciona o crédito de IBS e CBS para empresas B2B?' },
-  { label: 'NFS-e', text: 'O que muda na emissão de nota fiscal de serviço em 2026?' },
-  { label: 'Prazos', text: 'Quais os principais prazos da transição tributária até 2033?' },
-]
+type SheetData = { name: string; rows: Array<Array<string>> } | null
 
-function extractCitation(text: string): string | undefined {
-  const match = text.match(/📋 Base legal:\s*(.+)/i)
-  return match ? match[1].trim() : undefined
-}
-
-function cleanText(text: string): string {
-  return text.replace(/📋 Base legal:.+/gi, '').trim()
-}
-
-function formatText(text: string): string {
-  const escapedText = text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-
-  return escapedText
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/^- (.+)$/gm, '<li>$1</li>')
-    .replace(/(<li>.*<\/li>\n?)+/g, m => `<ul>${m}</ul>`)
-    .replace(/\n\n/g, '</p><p>')
-    .replace(/\n/g, '<br/>')
-}
+type Suggestion = { label: string; text: string }
 
 export default function Home() {
   const router = useRouter()
@@ -56,7 +33,7 @@ export default function Home() {
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [alertVisible, setAlertVisible] = useState(true)
-  const [sheetData, setSheetData] = useState<{ name: string; content: string } | null>(null)
+  const [sheetData, setSheetData] = useState<SheetData | null>(null)
   const [sheetError, setSheetError] = useState<string | null>(null)
   const [questionsUsed, setQuestionsUsed] = useState<number | null>(null)
   const [questionsLimit, setQuestionsLimit] = useState<number | null>(null)
@@ -85,40 +62,26 @@ export default function Home() {
           .from('profiles')
           .select('role, questions_used, questions_limit, questions_window_started_at')
           .single()
-        if (error) {
-          console.error('Falha ao carregar o limite de perguntas:', error)
-          return
-        }
+        if (error || !data) return
         const { data: planData, error: planError } = await supabase.rpc('get_current_plan')
-        if (planError) {
-          console.error('Falha ao carregar o plano do escritório:', planError)
-          return
+        if (!active || planError || !Array.isArray(planData) || !planData[0]) return
+        const plan = planData[0]
+        const windowStartedAt = data.questions_window_started_at ? Date.parse(data.questions_window_started_at) : Number.NaN
+        const resetAt = Number.isFinite(windowStartedAt) ? windowStartedAt + QUESTIONS_WINDOW_MS : null
+        const windowExpired = resetAt !== null && resetAt <= Date.now()
+        const admin = data.role === 'admin'
+        setIsAdmin(admin)
+        setCurrentPlan(plan.plan)
+        setTeamMemberCount(plan.member_count)
+        setTeamMemberLimit(plan.member_limit)
+        setQuestionsUsed(windowExpired ? 0 : data.questions_used)
+        setQuestionsLimit(data.questions_limit)
+        setQuestionsResetAt(admin || plan.plan !== 'free' || windowExpired ? null : resetAt)
+        if (!admin && plan.plan === 'free' && !windowExpired && data.questions_used >= data.questions_limit) {
+          setLimitModalVisible(true)
         }
-        const plan = Array.isArray(planData) ? planData[0] : null
-        if (active && data) {
-          if (!plan) {
-            console.error('O Supabase não retornou o plano do escritório.')
-            return
-          }
-          const windowStartedAt = data.questions_window_started_at
-            ? Date.parse(data.questions_window_started_at)
-            : Number.NaN
-          const resetAt = Number.isFinite(windowStartedAt) ? windowStartedAt + QUESTIONS_WINDOW_MS : null
-          const windowExpired = resetAt !== null && resetAt <= Date.now()
-          const admin = data.role === 'admin'
-          setIsAdmin(admin)
-          setCurrentPlan(plan.plan)
-          setTeamMemberCount(plan.member_count)
-          setTeamMemberLimit(plan.member_limit)
-          setQuestionsUsed(windowExpired ? 0 : data.questions_used)
-          setQuestionsLimit(data.questions_limit)
-          setQuestionsResetAt(admin || plan.plan !== 'free' || windowExpired ? null : resetAt)
-          if (!admin && plan.plan === 'free' && !windowExpired && data.questions_used >= data.questions_limit) {
-            setLimitModalVisible(true)
-          }
-        }
-      } catch (error) {
-        console.error('Falha ao carregar o limite de perguntas:', error)
+      } catch (err) {
+        console.error('Falha ao carregar o limite de perguntas:', err)
       }
     })()
     return () => { active = false }
@@ -158,58 +121,66 @@ export default function Home() {
       e.target.value = ''
       return
     }
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > MAX_FILE_SIZE) {
       setSheetError('O arquivo deve ter no máximo 5 MB.')
       e.target.value = ''
       return
     }
 
     try {
-      const extension = file.name.split('.').pop()?.toLowerCase()
-      let content: string
-      if (extension === 'xlsx') {
-        const workbook = new ExcelJS.Workbook()
-        await workbook.xlsx.load(await file.arrayBuffer())
-        const worksheet = workbook.worksheets[0]
-        if (!worksheet) throw new Error('A planilha não contém nenhuma aba com dados.')
+      const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+      let data: SheetData
 
-        const rows: string[] = []
-        const rowLimit = Math.min(worksheet.rowCount, 100)
-        const columnLimit = Math.min(worksheet.actualColumnCount, 30)
-        for (let rowNumber = 1; rowNumber <= rowLimit; rowNumber++) {
-          const row = worksheet.getRow(rowNumber)
-          rows.push(
-            Array.from({ length: columnLimit }, (_, index) =>
-              row.getCell(index + 1).text.replace(/\s+/g, ' ').trim(),
-            ).join('\t'),
-          )
-        }
-        content = rows.join('\n')
-        if (worksheet.rowCount > rowLimit || worksheet.actualColumnCount > columnLimit) {
-          content += '\n[Análise limitada às primeiras 100 linhas e 30 colunas.]'
-        }
-      } else if (extension === 'csv' || extension === 'txt') {
-        content = (await file.text()).replace(/^\uFEFF/, '')
+      if (ext === 'xlsx') {
+        data = await parseXlsx(file)
+      } else if (ext === 'csv' || ext === 'txt') {
+        data = parseCsv(file)
       } else {
         throw new Error('Formato não suportado. Envie arquivos .xlsx, .csv ou .txt.')
       }
 
-      if (!content.trim()) throw new Error('O arquivo não contém dados para análise.')
-      setSheetData({ name: file.name, content })
-    } catch (error) {
-      console.error('Falha ao ler a planilha:', error)
+      if (!data) throw new Error('O arquivo não contém dados para análise.')
+      setSheetData(data)
+    } catch (err) {
+      console.error('Falha ao ler a planilha:', err)
+      setSheetError(err instanceof Error ? err.message : 'Não foi possível ler o arquivo.')
       setSheetData(null)
-      setSheetError(error instanceof Error ? error.message : 'Não foi possível ler o arquivo.')
     }
 
     e.target.value = ''
   }
 
-  function getSheetQuestion(content: string, text: string, fileName: string) {
+  function getSheetQuestion(rows: Array<Array<string>>, text: string, fileName: string): string {
     const prefix = `Analise esta planilha fiscal (${fileName}):\n\n`
     const suffix = `\n\nPergunta: ${text || 'O que há de relevante nos dados fiscais desta planilha?'}`
-    const excerpt = content.slice(0, Math.max(0, 8000 - prefix.length - suffix.length))
+    const totalLen = MAX_EXCERPT_CHARS - prefix.length - suffix.length
+    const excerpt = rows.slice(0, MAX_ROWS).map(r => r.join('\t')).join('\n').slice(0, Math.max(0, totalLen))
     return `${prefix}${excerpt}${suffix}`
+  }
+
+  function extractCitation(text: string): string | undefined {
+    const m = text.match(/Base legal:\s*(.+)/i)
+    return m ? m[1].trim() : undefined
+  }
+
+  function cleanText(text: string): string {
+    return text.replace(/Base legal:.+/gi, '').trim()
+  }
+
+  function formatText(text: string): string {
+    const esc = text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+
+    return esc
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/^- (.+)$/gm, '<li>$1</li>')
+      .replace(/(<li>.*<\/li>\n?)+/g, m => `<ul>${m}</ul>`)
+      .replace(/\n\n/g, '</p><p>')
+      .replace(/\n/g, '<br/>')
   }
 
   function setFeedback(id: string, type: 'positive' | 'negative') {
@@ -220,7 +191,7 @@ export default function Home() {
     const text = overrideText ?? input.trim()
     if ((!text && !sheetData) || loading) return
     const isSpreadsheet = sheetData !== null
-    if (isSpreadsheet && text.length > 7500) {
+    if (isSpreadsheet && text.length > MAX_TEXT_LENGTH) {
       setSheetError('Para analisar uma planilha, a pergunta deve ter até 7.500 caracteres.')
       return
     }
@@ -235,8 +206,8 @@ export default function Home() {
     let userPrompt = text
 
     if (sheetData) {
-      userContent = `📊 Planilha: ${sheetData.name}`
-      userPrompt = getSheetQuestion(sheetData.content, text, sheetData.name)
+      userContent = sheetData.name
+      userPrompt = getSheetQuestion(sheetData.rows, text, sheetData.name)
       setSheetData(null)
       setSheetError(null)
     }
@@ -268,7 +239,7 @@ export default function Home() {
           setQuestionsLimit(result.questions_limit)
           setQuestionsResetAt(result.questions_reset_at ? Date.parse(result.questions_reset_at) : null)
           setLimitModalVisible(true)
-          setMessages(prev => prev.filter(message => message.id !== id && message.id !== aiId))
+          setMessages(prev => prev.filter(m => m.id !== id && m.id !== aiId))
           setLoading(false)
           return
         }
@@ -289,14 +260,14 @@ export default function Home() {
       }
 
       if (!res.ok) {
-        let errorMessage = `Não foi possível obter uma resposta (erro ${res.status}).`
+        let msg = `Não foi possível obter uma resposta (erro ${res.status}).`
         try {
-          const result: { error?: unknown } = await res.json()
-          if (typeof result.error === 'string') errorMessage = result.error
-        } catch (error) {
-          console.error('Não foi possível ler o erro retornado pelo chat:', error)
+          const r: { error?: unknown } = await res.json()
+          if (typeof r.error === 'string') msg = r.error
+        } catch {
+          console.error('Não foi possível ler o erro retornado pelo chat:', new Error())
         }
-        throw new Error(errorMessage)
+        throw new Error(msg)
       }
 
       if (!res.body) throw new Error('Resposta vazia do servidor.')
@@ -318,14 +289,12 @@ export default function Home() {
         m.id === aiId ? { ...m, content: full, citation } : m
       ))
 
-    } catch (error) {
+    } catch (err) {
       setMessages(prev => prev.map(m =>
         m.id === aiId
           ? {
               ...m,
-              content: error instanceof Error
-                ? error.message
-                : 'Não foi possível enviar a mensagem. Tente novamente.',
+              content: err instanceof Error ? err.message : 'Não foi possível enviar a mensagem. Tente novamente.',
             }
           : m
       ))
@@ -358,12 +327,26 @@ export default function Home() {
     corporate: 'Corporativo',
   }
 
+  const SUGGESTIONS: Suggestion[] = [
+    { label: 'Simples Nacional', text: 'Qual a diferença entre o Simples híbrido e puro em 2027?' },
+    { label: 'IBS / CBS', text: 'Como funciona o crédito de IBS e CBS para empresas B2B?' },
+    { label: 'NFS-e', text: 'O que muda na emissão de nota fiscal de serviço em 2026?' },
+    { label: 'Prazos', text: 'Quais os principais prazos da transição tributária até 2033?' },
+  ]
+
+  const DIFF_ITEMS = [
+    { icon: CheckCircle, title: 'Base legal verificada', sub: 'Cita lei e artigo em cada resposta' },
+    { icon: Shield, title: 'Nunca inventa', sub: 'Se não sabe, diz que não sabe' },
+    { icon: FileText, title: 'Especialista tributário', sub: 'Reforma Tributária, IBS, CBS, Simples 2027' },
+    { icon: ChartBar, title: 'Lê planilhas', sub: 'Importe e analise dados fiscais' },
+  ]
+
   return (
     <div className={styles.wrap}>
       {/* HEADER */}
       <header className={styles.header}>
         <div className={styles.logo}>
-          <Image src="/orbite.svg" alt="" width={38} height={38} className={styles.logoIcon} priority />
+          <img src="/orbite.svg" alt="Orbite" width={38} height={38} className={styles.logoIcon} />
           <span className={styles.logoName}>Orb<span>ite</span></span>
         </div>
         <div className={styles.headerTagline}>
@@ -387,7 +370,7 @@ export default function Home() {
           rel="noopener noreferrer"
         >
           Conheça a Orbite
-          <span aria-hidden="true">↗</span>
+          <ArrowRight size={14} />
         </a>
         <div className={styles.headerBadge}>
           <div className={styles.dot} />
@@ -400,14 +383,9 @@ export default function Home() {
 
       {/* DIFERENCIAIS */}
       <div className={styles.diffBanner}>
-        {[
-          { icon: '✓', title: 'Base legal verificada', sub: 'Cita lei e artigo em cada resposta' },
-          { icon: '🛡', title: 'Nunca inventa', sub: 'Se não sabe, diz que não sabe' },
-          { icon: '📄', title: 'Especialista tributário', sub: 'Reforma Tributária, IBS, CBS, Simples 2027' },
-          { icon: '📊', title: 'Lê planilhas', sub: 'Importe e analise dados fiscais' },
-        ].map((d, i) => (
+        {DIFF_ITEMS.map((d, i) => (
           <div key={i} className={styles.diffItem}>
-            <div className={styles.diffIcon}>{d.icon}</div>
+            <d.icon size={26} />
             <div className={styles.diffText}>
               <strong>{d.title}</strong>
               <span>{d.sub}</span>
@@ -421,8 +399,8 @@ export default function Home() {
         {showWelcome && (
           <div className={styles.welcome}>
             <div className={styles.welcomeIcon}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 12h6M9 16h6M17 21H7a2 2 0 01-2-2V5a2 2 0 012-2h7l5 5v11a2 2 0 01-2 2z"/>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 12h6M9 16h6M17 21H7a2 2 0 01-2-2V5a2 2 0 012-2h7l5 5v11a2 2 0 01-2 2z" />
               </svg>
             </div>
             <h2>Assistente Fiscal Orbite</h2>
@@ -446,7 +424,7 @@ export default function Home() {
             <div className={`${styles.bubble} ${msg.role === 'user' ? styles.userBubble : styles.aiBubble}`}>
               {msg.isSheet ? (
                 <div className={styles.sheetMsg}>
-                  <span>📊 {msg.content}</span>
+                  {sheetData && <span>{sheetData.name}</span>}
                 </div>
               ) : (
                 <p dangerouslySetInnerHTML={{ __html: `<p>${formatText(cleanText(msg.content))}</p>` }} />
@@ -455,20 +433,27 @@ export default function Home() {
                 <div className={styles.bubbleFooter}>
                   {msg.citation && (
                     <div className={styles.citation}>
-                      📋 {msg.citation}
+                      <ClipboardCheck size={12} />
+                      {msg.citation}
                     </div>
                   )}
                   <div className={styles.feedbackBtns}>
                     <button
-                      className={`${styles.feedbackBtn} ${styles.positive} ${msg.feedback ? styles.voted : ''}`}
+                      className={`${styles.feedbackBtn} ${styles.positive}`}
                       onClick={() => setFeedback(msg.id, 'positive')}
-                      style={msg.feedback === 'positive' ? { color: '#4ade80', borderColor: 'rgba(74,222,128,0.4)' } : {}}
-                    >👍 Útil</button>
+                      aria-label="Marcar como útil"
+                    >
+                      <ClipboardCheck size={12} />
+                      Marcar útil
+                    </button>
                     <button
-                      className={`${styles.feedbackBtn} ${styles.negative} ${msg.feedback ? styles.voted : ''}`}
+                      className={`${styles.feedbackBtn} ${styles.negative}`}
                       onClick={() => setFeedback(msg.id, 'negative')}
-                      style={msg.feedback === 'negative' ? { color: '#f87171', borderColor: 'rgba(248,113,113,0.4)' } : {}}
-                    >👎 Corrigir</button>
+                      aria-label="Solicitar correção"
+                    >
+                      <Shield size={12} />
+                      Corrigir
+                    </button>
                   </div>
                 </div>
               )}
@@ -486,8 +471,11 @@ export default function Home() {
       {/* ALERTA */}
       {alertVisible && (
         <div className={styles.alert}>
-          ⚠️ <span><strong>Mudança na legislação —</strong> Testes IBS/CBS iniciados em ago/2026. Prazo opção Simples 2027: set/2026.</span>
-          <button onClick={() => setAlertVisible(false)}>×</button>
+          <Warning size={16} />
+          <span><strong>Mudança na legislação —</strong> Testes IBS/CBS iniciados em ago/2026. Prazo opção Simples 2027: set/2026.</span>
+          <button onClick={() => setAlertVisible(false)} aria-label="Fechar alerta">
+            <Close size={16} />
+          </button>
         </div>
       )}
 
@@ -495,12 +483,14 @@ export default function Home() {
       <div className={styles.inputArea}>
         {sheetData && (
           <div className={styles.sheetPreview}>
-            📊
+            <ChartBar size={16} />
             <div>
               <strong>{sheetData.name}</strong>
               <span>Pronto para analisar</span>
             </div>
-            <button onClick={() => setSheetData(null)}>×</button>
+            <button onClick={() => setSheetData(null)} aria-label="Descartar planilha">
+              <Close size={16} />
+            </button>
           </div>
         )}
         {sheetError && <p className={styles.sheetError} role="alert">{sheetError}</p>}
@@ -513,7 +503,7 @@ export default function Home() {
               ? 'Leitura de planilhas disponível nos planos pagos'
               : 'Importar .xlsx, .csv ou .txt (máx. 5 MB)'}
           >
-            📊
+            <UploadCloud size={18} />
           </button>
           <input
             ref={fileRef}
@@ -539,7 +529,7 @@ export default function Home() {
               disabled={loading || questionLimitReached}
               aria-label="Enviar pergunta"
             >
-              ➤
+              <ClipboardCheck size={16} />
             </button>
           </div>
         </div>
@@ -556,7 +546,7 @@ export default function Home() {
               onClick={() => setLimitModalVisible(false)}
               aria-label="Fechar aviso de limite"
             >
-              ×
+              <Close size={16} />
             </button>
             <h2 id="limit-title">Limite de perguntas atingido</h2>
             <p>Você atingiu o limite de perguntas do seu plano.</p>
@@ -574,4 +564,110 @@ export default function Home() {
       )}
     </div>
   )
+}
+
+async function parseXlsx(file: File): Promise<SheetData> {
+  const buffer = await file.arrayBuffer()
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(new Uint8Array(buffer))
+  const worksheet = workbook.worksheets[0]
+  if (!worksheet) throw new Error('A planilha não contém nenhuma aba com dados.')
+
+  const rows: Array<Array<string>> = []
+  const rowCount = Math.min(worksheet.rowCount, MAX_ROWS)
+  const colCount = Math.min(worksheet.actualColumnCount, MAX_COLUMNS)
+
+  for (let row = 1; row <= rowCount; row++) {
+    const rowObj = worksheet.getRow(row)
+    const values: Array<string> = []
+    for (let col = 1; col <= colCount; col++) {
+      const cell = rowObj.getCell(col)
+      const raw = cell.value
+      if (raw == null || raw === '') {
+        values.push('')
+      } else if (cell.type === 'number' || typeof raw === 'number') {
+        values.push(String(raw))
+      } else if (cell.type === 'date' || typeof raw === 'object' && raw instanceof Date) {
+        const d = raw instanceof Date ? raw : (raw as Date)
+        values.push(d ? d.toISOString().split('T')[0] : String(raw))
+      } else if (typeof raw === 'boolean') {
+        values.push(raw ? 'Sim' : 'Não')
+      } else if (typeof raw === 'object' && raw !== null) {
+        values.push(JSON.stringify(raw))
+      } else {
+        values.push(String(raw))
+      }
+    }
+    rows.push(values)
+  }
+
+  return { name: file.name, rows }
+}
+
+function parseCsv(file: File): SheetData {
+  const text = file.text()
+  return parseTextRows(text, file.name)
+}
+
+function parseTextRows(text: string, fileName: string): SheetData {
+  const lines = text.split(/\r?\n/)
+  if (lines.length === 0 || (lines.length === 1 && lines[0].trim() === '')) {
+    throw new Error('O arquivo não contém dados para análise.')
+  }
+
+  // Deduplicate and clean empty trailing lines
+  const cleaned = lines.filter(l => l.trim() !== '')
+
+  // Heuristic header detection
+  const firstRow = cleaned[0]?.split(/[\t,]/).map(c => c.trim()).filter(Boolean) ?? []
+  const isHeader = firstRow.some(cell => /^[A-Za-z][\w]*$/.test(cell))
+
+  const startRow = isHeader ? 1 : 0
+  const allRows = cleaned.slice(startRow)
+
+  const rows: Array<Array<string>> = []
+  for (const line of allRows) {
+    const cells = parseCsvLine(line)
+    rows.push(cells)
+    if (rows.length >= MAX_ROWS) break
+  }
+
+  return { name: fileName, rows }
+}
+
+function parseCsvLine(line: string): Array<string> {
+  const result: Array<string> = []
+  let i = 0
+  while (i < line.length) {
+    if (line[i] === '"' && line[i + 1] === '"') {
+      // Quoted field
+      let j = i + 2
+      const buf: string[] = ['']
+      while (j < line.length) {
+        if (line[j] === '"') {
+          if (line[j + 1] === '"') {
+            buf[buf.length - 1] += '"'
+            j += 2
+          } else {
+            j++
+            break
+          }
+        } else {
+          buf[buf.length - 1] += line[j]
+          j++
+        }
+      }
+      result.push(buf[buf.length - 1].replace(/"/g, '"'))
+      i = j
+    } else if (line[i] === '"') {
+      result.push('')
+      i++
+    } else {
+      let j = i
+      while (j < line.length && line[j] !== ',') j++
+      result.push(line.slice(i, j).replace(/\r?\n?$/, '').trim())
+      i = j + 1 // skip comma
+    }
+  }
+  return result
 }
