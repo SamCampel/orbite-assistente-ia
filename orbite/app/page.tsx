@@ -134,7 +134,7 @@ export default function Home() {
       if (ext === 'xlsx') {
         data = await parseXlsx(file)
       } else if (ext === 'csv' || ext === 'txt') {
-        data = parseCsv(file)
+        data = await parseCsv(file)
       } else {
         throw new Error('Formato não suportado. Envie arquivos .xlsx, .csv ou .txt.')
       }
@@ -569,7 +569,9 @@ export default function Home() {
 async function parseXlsx(file: File): Promise<SheetData> {
   const buffer = await file.arrayBuffer()
   const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.load(new Uint8Array(buffer))
+  // ExcelJS aceita ArrayBuffer no navegador; o tipo declarado do pacote é usado para evitar conflito com o Buffer do Node.
+  type LoadInput = Parameters<typeof workbook.xlsx.load>[0]
+  await workbook.xlsx.load(buffer as unknown as LoadInput)
   const worksheet = workbook.worksheets[0]
   if (!worksheet) throw new Error('A planilha não contém nenhuma aba com dados.')
 
@@ -582,18 +584,26 @@ async function parseXlsx(file: File): Promise<SheetData> {
     const values: Array<string> = []
     for (let col = 1; col <= colCount; col++) {
       const cell = rowObj.getCell(col)
-      const raw = cell.value
+      const raw: unknown = cell.value
       if (raw == null || raw === '') {
         values.push('')
-      } else if (cell.type === 'number' || typeof raw === 'number') {
-        values.push(String(raw))
-      } else if (cell.type === 'date' || typeof raw === 'object' && raw instanceof Date) {
-        const d = raw instanceof Date ? raw : (raw as Date)
-        values.push(d ? d.toISOString().split('T')[0] : String(raw))
+      } else if (raw instanceof Date) {
+        values.push(Number.isNaN(raw.getTime()) ? '' : raw.toISOString().split('T')[0])
+      } else if (typeof raw === 'number' || typeof raw === 'string') {
+        values.push(String(raw).replace(/\s+/g, ' ').trim())
       } else if (typeof raw === 'boolean') {
         values.push(raw ? 'Sim' : 'Não')
-      } else if (typeof raw === 'object' && raw !== null) {
-        values.push(JSON.stringify(raw))
+      } else if (typeof raw === 'object') {
+        // Fórmulas, hiperlinks e texto rico: usa o valor calculado ou o texto.
+        const obj = raw as { result?: unknown; text?: unknown }
+        const inner = obj.result ?? obj.text
+        if (inner instanceof Date) {
+          values.push(Number.isNaN(inner.getTime()) ? '' : inner.toISOString().split('T')[0])
+        } else if (inner != null) {
+          values.push(String(inner).replace(/\s+/g, ' ').trim())
+        } else {
+          values.push('')
+        }
       } else {
         values.push(String(raw))
       }
@@ -604,8 +614,8 @@ async function parseXlsx(file: File): Promise<SheetData> {
   return { name: file.name, rows }
 }
 
-function parseCsv(file: File): SheetData {
-  const text = file.text()
+async function parseCsv(file: File): Promise<SheetData> {
+  const text = (await file.text()).replace(/^﻿/, '')
   return parseTextRows(text, file.name)
 }
 
