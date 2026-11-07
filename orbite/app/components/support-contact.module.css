@@ -1,0 +1,24 @@
+.contacts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.contacts a {
+  color: var(--amber);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.contacts a:hover { color: var(--amber-soft); text-decoration: underline; }
+.contacts a:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 2px; }
+.header { flex-shrink: 0; }
+.footer { margin-top: 6px; }
+.auth { margin-top: 18px; }
+.modal { margin-top: 14px; }
+
+@media (max-width: 600px) {
+  .header { width: 100%; order: 3; }
+}

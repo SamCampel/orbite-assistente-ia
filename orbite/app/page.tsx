@@ -1,5 +1,8 @@
 'use client'
 import { useState, useRef, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
+import SupportContact from './components/SupportContact'
+import { createClient } from '@/lib/supabase/client'
 import styles from './page.module.css'
 
 type Message = {
@@ -28,7 +31,14 @@ function cleanText(text: string): string {
 }
 
 function formatText(text: string): string {
-  return text
+  const escapedText = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
+  return escapedText
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/^- (.+)$/gm, '<li>$1</li>')
     .replace(/(<li>.*<\/li>\n?)+/g, m => `<ul>${m}</ul>`)
@@ -37,11 +47,15 @@ function formatText(text: string): string {
 }
 
 export default function Home() {
+  const router = useRouter()
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [alertVisible, setAlertVisible] = useState(true)
   const [sheetData, setSheetData] = useState<{ name: string; content: string } | null>(null)
+  const [questionsUsed, setQuestionsUsed] = useState<number | null>(null)
+  const [questionsLimit, setQuestionsLimit] = useState<number | null>(null)
+  const [limitModalVisible, setLimitModalVisible] = useState(false)
   const chatRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -51,6 +65,30 @@ export default function Home() {
       chatRef.current.scrollTop = chatRef.current.scrollHeight
     }
   }, [messages])
+
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        const { data, error } = await createClient()
+          .from('profiles')
+          .select('questions_used, questions_limit')
+          .single()
+        if (error) {
+          console.error('Falha ao carregar o limite de perguntas:', error)
+          return
+        }
+        if (active && data) {
+          setQuestionsUsed(data.questions_used)
+          setQuestionsLimit(data.questions_limit)
+          if (data.questions_used >= data.questions_limit) setLimitModalVisible(true)
+        }
+      } catch (error) {
+        console.error('Falha ao carregar o limite de perguntas:', error)
+      }
+    })()
+    return () => { active = false }
+  }, [])
 
   function autoResize() {
     const el = textareaRef.current
@@ -84,6 +122,10 @@ export default function Home() {
   async function sendMessage(overrideText?: string) {
     const text = overrideText ?? input.trim()
     if ((!text && !sheetData) || loading) return
+    if (questionsUsed !== null && questionsLimit !== null && questionsUsed >= questionsLimit) {
+      setLimitModalVisible(true)
+      return
+    }
 
     const id = Date.now().toString()
     let userContent = text
@@ -115,9 +157,32 @@ export default function Home() {
         body: JSON.stringify({ messages: history }),
       })
 
+      if (res.status === 429) {
+        const result = await res.json()
+        if (result.code === 'LIMIT_REACHED') {
+          setQuestionsUsed(result.questions_used)
+          setQuestionsLimit(result.questions_limit)
+          setLimitModalVisible(true)
+          setMessages(prev => prev.filter(message => message.id !== id && message.id !== aiId))
+          setLoading(false)
+          return
+        }
+      }
+
+      const usedHeader = res.headers.get('X-Questions-Used')
+      const limitHeader = res.headers.get('X-Questions-Limit')
+      const used = usedHeader === null ? Number.NaN : Number(usedHeader)
+      const limit = limitHeader === null ? Number.NaN : Number(limitHeader)
+      if (Number.isFinite(used) && Number.isFinite(limit)) {
+        setQuestionsUsed(used)
+        setQuestionsLimit(limit)
+        if (used >= limit) setLimitModalVisible(true)
+      }
+
       if (!res.ok) throw new Error('Erro na resposta')
 
-      const reader = res.body!.getReader()
+      if (!res.body) throw new Error('Resposta vazia do servidor.')
+      const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let full = ''
 
@@ -145,7 +210,20 @@ export default function Home() {
     textareaRef.current?.focus()
   }
 
+  async function logout() {
+    const response = await fetch('/api/auth/logout', { method: 'POST' })
+    if (!response.ok) {
+      console.error('Falha ao encerrar sessão.')
+      return
+    }
+    router.replace('/login')
+    router.refresh()
+  }
+
   const showWelcome = messages.length === 0
+  const questionLimitReached = questionsUsed !== null &&
+    questionsLimit !== null &&
+    questionsUsed >= questionsLimit
 
   return (
     <div className={styles.wrap}>
@@ -164,10 +242,19 @@ export default function Home() {
           <strong>Não é um chatbot genérico.</strong>
           Respostas com base na legislação vigente, sempre com fonte.
         </div>
+        {questionsUsed !== null && questionsLimit !== null && (
+          <div className={styles.questionCounter} aria-live="polite">
+            Perguntas: {questionsUsed} / {questionsLimit}
+          </div>
+        )}
+        <SupportContact variant="header" />
         <div className={styles.headerBadge}>
           <div className={styles.dot} />
           Assistente Fiscal
         </div>
+        <button className={styles.logoutBtn} onClick={logout} aria-label="Sair da conta">
+          Sair
+        </button>
       </header>
 
       {/* DIFERENCIAIS */}
@@ -288,16 +375,41 @@ export default function Home() {
               onKeyDown={handleKey}
               placeholder="Pergunte sobre IBS, CBS, Simples Nacional, NFS-e..."
               rows={1}
+              disabled={questionLimitReached}
             />
-            <button className={styles.sendBtn} onClick={() => sendMessage()} disabled={loading}>
+            <button
+              className={styles.sendBtn}
+              onClick={() => sendMessage()}
+              disabled={loading || questionLimitReached}
+              aria-label="Enviar pergunta"
+            >
               ➤
             </button>
           </div>
         </div>
         <div className={styles.inputHint}>
           Orbite cita sempre a base legal — <strong>não é ChatGPT</strong>. Para decisões fiscais, valide com seu contador.
+          <SupportContact variant="footer" />
         </div>
       </div>
+      {limitModalVisible && (
+        <div className={styles.modalBackdrop}>
+          <section className={styles.limitModal} role="dialog" aria-modal="true" aria-labelledby="limit-title">
+            <button
+              className={styles.modalClose}
+              onClick={() => setLimitModalVisible(false)}
+              aria-label="Fechar aviso de limite"
+            >
+              ×
+            </button>
+            <h2 id="limit-title">Limite de perguntas atingido</h2>
+            <p>Você atingiu o limite de perguntas do seu plano.</p>
+            <p>Entre em contato com o suporte:</p>
+            <p>WhatsApp +55 11 91247-0733<br />E-mail campelosystems@gmail.com</p>
+            <SupportContact variant="modal" />
+          </section>
+        </div>
+      )}
     </div>
   )
 }

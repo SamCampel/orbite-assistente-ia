@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@/lib/supabase/server'
 
 const SYSTEM_PROMPT = `Você é o Assistente Fiscal da Orbite — diferente de assistentes genéricos como ChatGPT, você responde EXCLUSIVAMENTE com base na legislação tributária brasileira vigente.
 
@@ -20,9 +21,32 @@ Temas de especialidade:
 
 export async function POST(req: NextRequest) {
   try {
-    const { messages } = await req.json()
+    const supabase = await createClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 })
+    }
 
-    if (!messages || !Array.isArray(messages)) {
+    let body: { messages?: unknown }
+    try {
+      body = await req.json()
+    } catch {
+      return NextResponse.json({ error: 'Mensagens inválidas' }, { status: 400 })
+    }
+    const messages = body?.messages
+
+    if (
+      !Array.isArray(messages) ||
+      messages.length === 0 ||
+      messages.length > 10 ||
+      messages[messages.length - 1]?.role !== 'user' ||
+      messages.some(message =>
+        !message ||
+        !['user', 'assistant'].includes(message.role) ||
+        typeof message.content !== 'string' ||
+        message.content.length > 8000
+      )
+    ) {
       return NextResponse.json({ error: 'Mensagens inválidas' }, { status: 400 })
     }
 
@@ -33,36 +57,92 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Chave de API não configurada' }, { status: 500 })
     }
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://orbite.app',
-        'X-Title': 'Orbite Assistente Fiscal',
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          ...messages.slice(-10)
-        ],
-        max_tokens: 1500,
-        temperature: 0.3,
-        stream: true,
-      }),
+    const { data: usage, error: usageError } = await supabase.rpc('increment_questions_used', {
+      p_user_id: user.id,
+      p_question: messages[messages.length - 1].content,
     })
 
+    if (usageError?.message === 'LIMIT_REACHED') {
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('questions_used, questions_limit')
+        .eq('id', user.id)
+        .single()
+      if (profileError) {
+        console.error('Falha ao carregar o limite de perguntas:', profileError)
+        return NextResponse.json({ error: 'Não foi possível verificar o limite de perguntas.' }, { status: 500 })
+      }
+      return NextResponse.json({
+        error: 'Você atingiu o limite de perguntas do seu plano.',
+        code: 'LIMIT_REACHED',
+        questions_used: profile.questions_used,
+        questions_limit: profile.questions_limit,
+      }, { status: 429 })
+    }
+
+    if (usageError) {
+      console.error('Falha ao registrar pergunta:', usageError)
+      return NextResponse.json({ error: 'Não foi possível registrar a pergunta.' }, { status: 500 })
+    }
+
+    const questionUsage = usage?.[0]
+    if (!questionUsage) {
+      console.error('A função de limite não retornou o uso atualizado.')
+      return NextResponse.json({ error: 'Não foi possível verificar o limite de perguntas.' }, { status: 500 })
+    }
+
+    let response: Response
+    try {
+      response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://orbite.app',
+          'X-Title': 'Orbite Assistente Fiscal',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            ...messages.slice(-10)
+          ],
+          max_tokens: 1500,
+          temperature: 0.3,
+          stream: true,
+        }),
+      })
+    } catch (error) {
+      console.error('Falha ao conectar à API do modelo:', error)
+      return NextResponse.json({ error: 'Não foi possível obter uma resposta. Tente novamente.' }, {
+        status: 502,
+        headers: {
+          'X-Questions-Used': String(questionUsage.questions_used),
+          'X-Questions-Limit': String(questionUsage.questions_limit),
+        },
+      })
+    }
+
     if (!response.ok) {
-      const err = await response.text()
-      return NextResponse.json({ error: `Erro na API: ${err}` }, { status: response.status })
+      console.error('Falha na API do modelo:', response.status, await response.text())
+      return NextResponse.json({ error: 'Não foi possível obter uma resposta. Tente novamente.' }, {
+        status: 502,
+        headers: {
+          'X-Questions-Used': String(questionUsage.questions_used),
+          'X-Questions-Limit': String(questionUsage.questions_limit),
+        },
+      })
     }
 
     // Streaming
     const encoder = new TextEncoder()
     const stream = new ReadableStream({
       async start(controller) {
-        const reader = response.body!.getReader()
+        if (!response.body) {
+          controller.error(new Error('A resposta do modelo não contém um fluxo.'))
+          return
+        }
+        const reader = response.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
 
@@ -79,13 +159,9 @@ export async function POST(req: NextRequest) {
             if (!trimmed || trimmed === 'data: [DONE]') continue
             if (!trimmed.startsWith('data: ')) continue
 
-            try {
-              const json = JSON.parse(trimmed.slice(6))
-              const delta = json.choices?.[0]?.delta?.content
-              if (delta) {
-                controller.enqueue(encoder.encode(delta))
-              }
-            } catch {}
+            const json = JSON.parse(trimmed.slice(6))
+            const delta = json.choices?.[0]?.delta?.content
+            if (delta) controller.enqueue(encoder.encode(delta))
           }
         }
         controller.close()
@@ -96,6 +172,8 @@ export async function POST(req: NextRequest) {
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'no-cache',
+        'X-Questions-Used': String(questionUsage.questions_used),
+        'X-Questions-Limit': String(questionUsage.questions_limit),
       }
     })
 

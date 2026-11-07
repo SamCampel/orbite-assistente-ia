@@ -4,6 +4,8 @@ Assistente fiscal com IA para a Reforma Tributária brasileira.
 
 ## Como rodar localmente
 
+Requer Node.js 20.9.0 ou superior.
+
 1. Instale as dependências:
 ```bash
 npm install
@@ -14,10 +16,7 @@ npm install
 cp .env.example .env.local
 ```
 
-3. Abra o `.env.local` e adicione sua chave do OpenRouter:
-```
-OPENROUTER_API_KEY=sk-or-sua-chave-aqui
-```
+3. Configure no `.env.local` as chaves do OpenRouter e do Supabase. A chave `SUPABASE_SERVICE_ROLE_KEY` é usada somente pelos endpoints de servidor e nunca deve receber o prefixo `NEXT_PUBLIC_`.
 
 4. Rode o projeto:
 ```bash
@@ -41,3 +40,27 @@ npm run dev
 |---|---|
 | `OPENROUTER_API_KEY` | Sua chave do OpenRouter (openrouter.ai) |
 | `OPENROUTER_MODEL` | Modelo a usar (padrão: `anthropic/claude-sonnet-4-6`) |
+| `NEXT_PUBLIC_SUPABASE_URL` | URL do projeto Supabase |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Chave pública anon do Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | Chave privada para auditoria e rate limit no servidor |
+
+## Configuração do Supabase
+
+1. Crie um projeto Supabase e preencha as três variáveis Supabase do `.env.local`.
+2. Aplique `supabase/migrations/20261106204900_auth_questions.sql` pelo Supabase CLI ou SQL Editor.
+3. Ative a confirmação de e-mail em **Authentication → Providers → Email** e configure a URL do app e `/auth/callback` nas URLs permitidas.
+4. Configure o SMTP de produção para que os e-mails de confirmação e recuperação sejam entregues.
+5. Inicie o app. O cadastro exige senha com pelo menos 8 caracteres, maiúscula, minúscula, número e símbolo.
+
+A migration cria profiles com limite padrão de 10 perguntas, histórico, auditoria, rate limit de autenticação, RLS e a função SQL atômica que reserva e registra cada pergunta. Os limites podem ser ajustados por um administrador diretamente no Supabase; o usuário não tem permissão para alterar o próprio limite.
+
+O fluxo do chat e as rotas de autenticação exigem as variáveis Supabase. A senha é enviada somente ao endpoint de autenticação por HTTPS em produção e validada pelo Supabase Auth; a aplicação não a registra em logs nem a persiste. Para respeitar a LGPD, o histórico de perguntas é armazenado em `questions_log` com acesso restrito ao próprio usuário.
+
+## Fluxos manuais
+
+- Cadastro: `/register` → confirmar o e-mail recebido → login em `/login`.
+- Recuperação: `/forgot-password` → abrir o link enviado → definir senha em `/reset-password`.
+- Limite: enviar perguntas até o contador atingir o limite; novas perguntas são negadas no servidor e mostram os contatos de suporte.
+- Logout: botão **Sair** no cabeçalho, seguido de redirecionamento para `/login`.
+
+Configure as variáveis de ambiente e aplique a migration antes dos testes. Nenhuma migration é aplicada automaticamente ao banco remoto.
