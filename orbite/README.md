@@ -47,12 +47,12 @@ npm run dev
 ## Configuração do Supabase
 
 1. Crie um projeto Supabase e preencha as três variáveis Supabase do `.env.local`.
-2. Aplique `supabase/migrations/20261106204900_auth_questions.sql` pelo Supabase CLI ou SQL Editor.
+2. Aplique as migrations em `supabase/migrations/` em ordem cronológica pelo Supabase CLI ou SQL Editor.
 3. Ative a confirmação de e-mail em **Authentication → Providers → Email** e configure a URL do app e `/auth/callback` nas URLs permitidas.
 4. Configure o SMTP de produção para que os e-mails de confirmação e recuperação sejam entregues.
 5. Inicie o app. O cadastro exige senha com pelo menos 8 caracteres, maiúscula, minúscula, número e símbolo.
 
-A migration cria profiles com limite padrão de 10 perguntas, histórico, auditoria, rate limit de autenticação, RLS e a função SQL atômica que reserva e registra cada pergunta. Os limites podem ser ajustados por um administrador diretamente no Supabase; o usuário não tem permissão para alterar o próprio limite.
+As migrations criam profiles com limite padrão de 10 perguntas, histórico, auditoria, rate limit de autenticação, RLS e a função SQL atômica que reserva e registra cada pergunta. O limite de perguntas é renovado a cada 15 horas, a partir da primeira pergunta da janela. Administradores (`role = 'admin'`) não têm limite de uso. Os limites podem ser ajustados por um administrador diretamente no Supabase; o usuário não tem permissão para alterar o próprio limite.
 
 O fluxo do chat e as rotas de autenticação exigem as variáveis Supabase. A senha é enviada somente ao endpoint de autenticação por HTTPS em produção e validada pelo Supabase Auth; a aplicação não a registra em logs nem a persiste. Para respeitar a LGPD, o histórico de perguntas é armazenado em `questions_log` com acesso restrito ao próprio usuário.
 
@@ -60,7 +60,7 @@ O fluxo do chat e as rotas de autenticação exigem as variáveis Supabase. A se
 
 - Cadastro: `/register` → confirmar o e-mail recebido → login em `/login`.
 - Recuperação: `/forgot-password` → abrir o link enviado → definir senha em `/reset-password`.
-- Limite: enviar perguntas até o contador atingir o limite; novas perguntas são negadas no servidor e mostram os contatos de suporte.
+- Limite: enviar perguntas até o contador atingir o limite; novas perguntas são negadas no servidor e mostram quando o limite será renovado, após 15 horas.
 - Logout: botão **Sair** no cabeçalho, seguido de redirecionamento para `/login`.
 
 Configure as variáveis de ambiente e aplique a migration antes dos testes. Nenhuma migration é aplicada automaticamente ao banco remoto.

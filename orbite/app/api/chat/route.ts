@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
     if (usageError?.message === 'LIMIT_REACHED') {
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
-        .select('questions_used, questions_limit')
+        .select('questions_used, questions_limit, questions_window_started_at')
         .eq('id', user.id)
         .single()
       if (profileError) {
@@ -77,6 +77,9 @@ export async function POST(req: NextRequest) {
         code: 'LIMIT_REACHED',
         questions_used: profile.questions_used,
         questions_limit: profile.questions_limit,
+        questions_reset_at: profile.questions_window_started_at
+          ? new Date(new Date(profile.questions_window_started_at).getTime() + 15 * 60 * 60 * 1000).toISOString()
+          : null,
       }, { status: 429 })
     }
 
@@ -119,6 +122,7 @@ export async function POST(req: NextRequest) {
         headers: {
           'X-Questions-Used': String(questionUsage.questions_used),
           'X-Questions-Limit': String(questionUsage.questions_limit),
+          'X-Questions-Reset-At': String(questionUsage.questions_reset_at ?? ''),
         },
       })
     }
@@ -130,6 +134,7 @@ export async function POST(req: NextRequest) {
         headers: {
           'X-Questions-Used': String(questionUsage.questions_used),
           'X-Questions-Limit': String(questionUsage.questions_limit),
+          'X-Questions-Reset-At': String(questionUsage.questions_reset_at ?? ''),
         },
       })
     }
@@ -174,6 +179,7 @@ export async function POST(req: NextRequest) {
         'Cache-Control': 'no-cache',
         'X-Questions-Used': String(questionUsage.questions_used),
         'X-Questions-Limit': String(questionUsage.questions_limit),
+        'X-Questions-Reset-At': String(questionUsage.questions_reset_at ?? ''),
       }
     })
 

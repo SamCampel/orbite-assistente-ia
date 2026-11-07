@@ -5,6 +5,8 @@ import SupportContact from './components/SupportContact'
 import { createClient } from '@/lib/supabase/client'
 import styles from './page.module.css'
 
+const QUESTIONS_WINDOW_MS = 15 * 60 * 60 * 1000
+
 type Message = {
   id: string
   role: 'user' | 'assistant'
@@ -55,6 +57,8 @@ export default function Home() {
   const [sheetData, setSheetData] = useState<{ name: string; content: string } | null>(null)
   const [questionsUsed, setQuestionsUsed] = useState<number | null>(null)
   const [questionsLimit, setQuestionsLimit] = useState<number | null>(null)
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [questionsResetAt, setQuestionsResetAt] = useState<number | null>(null)
   const [limitModalVisible, setLimitModalVisible] = useState(false)
   const chatRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -72,16 +76,24 @@ export default function Home() {
       try {
         const { data, error } = await createClient()
           .from('profiles')
-          .select('questions_used, questions_limit')
+          .select('role, questions_used, questions_limit, questions_window_started_at')
           .single()
         if (error) {
           console.error('Falha ao carregar o limite de perguntas:', error)
           return
         }
         if (active && data) {
-          setQuestionsUsed(data.questions_used)
+          const windowStartedAt = data.questions_window_started_at
+            ? Date.parse(data.questions_window_started_at)
+            : Number.NaN
+          const resetAt = Number.isFinite(windowStartedAt) ? windowStartedAt + QUESTIONS_WINDOW_MS : null
+          const windowExpired = resetAt !== null && resetAt <= Date.now()
+          const admin = data.role === 'admin'
+          setIsAdmin(admin)
+          setQuestionsUsed(windowExpired ? 0 : data.questions_used)
           setQuestionsLimit(data.questions_limit)
-          if (data.questions_used >= data.questions_limit) setLimitModalVisible(true)
+          setQuestionsResetAt(admin || windowExpired ? null : resetAt)
+          if (!admin && !windowExpired && data.questions_used >= data.questions_limit) setLimitModalVisible(true)
         }
       } catch (error) {
         console.error('Falha ao carregar o limite de perguntas:', error)
@@ -89,6 +101,16 @@ export default function Home() {
     })()
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    if (questionsResetAt === null) return
+    const timeout = window.setTimeout(() => {
+      setQuestionsUsed(0)
+      setQuestionsResetAt(null)
+      setLimitModalVisible(false)
+    }, Math.max(0, questionsResetAt - Date.now()))
+    return () => window.clearTimeout(timeout)
+  }, [questionsResetAt])
 
   function autoResize() {
     const el = textareaRef.current
@@ -162,6 +184,7 @@ export default function Home() {
         if (result.code === 'LIMIT_REACHED') {
           setQuestionsUsed(result.questions_used)
           setQuestionsLimit(result.questions_limit)
+          setQuestionsResetAt(result.questions_reset_at ? Date.parse(result.questions_reset_at) : null)
           setLimitModalVisible(true)
           setMessages(prev => prev.filter(message => message.id !== id && message.id !== aiId))
           setLoading(false)
@@ -171,11 +194,14 @@ export default function Home() {
 
       const usedHeader = res.headers.get('X-Questions-Used')
       const limitHeader = res.headers.get('X-Questions-Limit')
+      const resetAtHeader = res.headers.get('X-Questions-Reset-At')
       const used = usedHeader === null ? Number.NaN : Number(usedHeader)
       const limit = limitHeader === null ? Number.NaN : Number(limitHeader)
       if (Number.isFinite(used) && Number.isFinite(limit)) {
         setQuestionsUsed(used)
         setQuestionsLimit(limit)
+        const resetAt = resetAtHeader === null ? Number.NaN : Date.parse(resetAtHeader)
+        setQuestionsResetAt(Number.isFinite(resetAt) ? resetAt : null)
         if (used >= limit) setLimitModalVisible(true)
       }
 
@@ -223,6 +249,7 @@ export default function Home() {
   const showWelcome = messages.length === 0
   const questionLimitReached = questionsUsed !== null &&
     questionsLimit !== null &&
+    !isAdmin &&
     questionsUsed >= questionsLimit
 
   return (
@@ -244,7 +271,7 @@ export default function Home() {
         </div>
         {questionsUsed !== null && questionsLimit !== null && (
           <div className={styles.questionCounter} aria-live="polite">
-            Perguntas: {questionsUsed} / {questionsLimit}
+            {isAdmin ? 'Administrador · sem limite de uso' : `Perguntas: ${questionsUsed} / ${questionsLimit}`}
           </div>
         )}
         <SupportContact variant="header" />
@@ -392,7 +419,7 @@ export default function Home() {
           <SupportContact variant="footer" />
         </div>
       </div>
-      {limitModalVisible && (
+      {limitModalVisible && !isAdmin && (
         <div className={styles.modalBackdrop}>
           <section className={styles.limitModal} role="dialog" aria-modal="true" aria-labelledby="limit-title">
             <button
@@ -404,6 +431,12 @@ export default function Home() {
             </button>
             <h2 id="limit-title">Limite de perguntas atingido</h2>
             <p>Você atingiu o limite de perguntas do seu plano.</p>
+            <p>
+              Seu limite gratuito será renovado automaticamente
+              {questionsResetAt !== null
+                ? ` em ${new Date(questionsResetAt).toLocaleString('pt-BR')}.`
+                : ' após 15 horas.'}
+            </p>
             <p>Entre em contato com o suporte:</p>
             <p>WhatsApp +55 11 91247-0733<br />E-mail campelosystems@gmail.com</p>
             <SupportContact variant="modal" />
