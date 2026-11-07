@@ -5,6 +5,7 @@ Assistente fiscal com inteligência artificial para a Reforma Tributária brasil
 **Stack:** Next.js 16, React 18, TypeScript, Supabase Auth + PostgreSQL, OpenRouter (Claude via API), ExcelJS.
 
 https://orbite-assistente-ia.vercel.app/
+
 https://orbite-lp.vercel.app/
 ---
 
