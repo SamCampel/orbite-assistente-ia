@@ -21,7 +21,6 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
-  const [acceptedLgpd, setAcceptedLgpd] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -36,6 +35,15 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
     event.preventDefault()
     setError('')
     setMessage('')
+
+    if (
+      mode === 'register' &&
+      new FormData(event.currentTarget).get('acceptedLgpd') !== 'on'
+    ) {
+      setError('Marque a caixa de consentimento LGPD para criar sua conta.')
+      return
+    }
+
     setLoading(true)
 
     try {
@@ -169,9 +177,8 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
             <label className={styles.consent}>
               <input
                 type="checkbox"
+                name="acceptedLgpd"
                 required
-                checked={acceptedLgpd}
-                onChange={event => setAcceptedLgpd(event.target.checked)}
               />
               <span>Li e concordo com o tratamento dos meus dados para criação da conta, conforme a LGPD.</span>
             </label>
@@ -180,7 +187,7 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
           {error && <p className={styles.error} role="alert">{error}</p>}
           {message && <p className={styles.message} role="status">{message}</p>}
 
-          <button className={styles.submit} type="submit" disabled={loading || (mode === 'register' && !acceptedLgpd)}>
+          <button className={styles.submit} type="submit" disabled={loading}>
             {loading ? 'Aguarde...' : mode === 'login' ? 'Entrar' : mode === 'register' ? 'Criar conta' : mode === 'forgot-password' ? 'Enviar link' : 'Atualizar senha'}
           </button>
         </form>
