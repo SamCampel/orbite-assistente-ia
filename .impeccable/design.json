@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-06T00:00:00Z",
+  "title": "Design System: Orbite — Assistente Fiscal",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Âmbar Fiscal",
+        "canonical": "#F59E0B",
+        "tonalRamp": ["oklch(60% 0.25 50)", "oklch(60% 0.2 50)", "oklch(60% 0.15 50)", "oklch(60% 0.1 50)", "oklch(60% 0.05 50)", "oklch(60% 0.02 50)"]
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Âmbar Hover",
+        "canonical": "#D97706",
+        "tonalRamp": ["oklch(60% 0.25 45)", "oklch(60% 0.2 45)", "oklch(60% 0.15 45)", "oklch(60% 0.1 45)", "oklch(60% 0.05 45)"]
+      },
+      "primary-light": {
+        "role": "primary",
+        "displayName": "Âmbar Suave",
+        "canonical": "#FCD34D",
+        "tonalRamp": ["oklch(60% 0.25 60)", "oklch(60% 0.2 60)", "oklch(60% 0.15 60)", "oklch(60% 0.1 60)"]
+      },
+      "primary-tint": {
+        "role": "primary",
+        "displayName": "Âmbar Tint",
+        "canonical": "rgba(245,158,11,0.12)",
+        "tonalRamp": []
+      },
+      "primary-border": {
+        "role": "primary",
+        "displayName": "Âmbar Border",
+        "canonical": "rgba(245,158,11,0.25)",
+        "tonalRamp": []
+      },
+      "neutral-bg": {
+        "role": "neutral",
+        "displayName": "Fundo Profundo",
+        "canonical": "#0A0A0A",
+        "tonalRamp": ["oklch(10% 0.01 0)", "oklch(15% 0.02 0)", "oklch(20% 0.03 0)", "oklch(25% 0.04 0)", "oklch(30% 0.05 0)"]
+      },
+      "neutral-bg-light": {
+        "role": "neutral",
+        "displayName": "Fundo Camada",
+        "canonical": "#111111",
+        "tonalRamp": ["oklch(15% 0.02 0)", "oklch(20% 0.03 0)", "oklch(25% 0.04 0)", "oklch(30% 0.05 0)", "oklch(35% 0.06 0)"]
+      },
+      "surface-elevated": {
+        "role": "neutral",
+        "displayName": "Superfície Elevada",
+        "canonical": "#1A1A1A",
+        "tonalRamp": ["oklch(20% 0.03 0)", "oklch(25% 0.04 0)", "oklch(30% 0.05 0)", "oklch(35% 0.06 0)"]
+      },
+      "surface-glass": {
+        "role": "neutral",
+        "displayName": "Vidro",
+        "canonical": "rgba(255,255,255,0.04)",
+        "tonalRamp": []
+      },
+      "text-primary": {
+        "role": "text",
+        "displayName": "Texto Primário",
+        "canonical": "#F5F5F5",
+        "tonalRamp": []
+      },
+      "text-secondary": {
+        "role": "text",
+        "displayName": "Texto Secundário",
+        "canonical": "#A3A3A3",
+        "tonalRamp": []
+      },
+      "text-muted": {
+        "role": "text",
+        "displayName": "Texto Muted",
+        "canonical": "#666666",
+        "tonalRamp": []
+      },
+      "border-light": {
+        "role": "border",
+        "displayName": "Borda Clara",
+        "canonical": "rgba(255,255,255,0.06)",
+        "tonalRamp": []
+      },
+      "border-strong": {
+        "role": "border",
+        "displayName": "Borda Forte",
+        "canonical": "rgba(255,255,255,0.1)",
+        "tonalRamp": []
+      },
+      "border-glass": {
+        "role": "border",
+        "displayName": "Borda Glass",
+        "canonical": "rgba(255,255,255,0.08)",
+        "tonalRamp": []
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "Corpo",
+        "purpose": "Texto principal, mensagens do chat, parágrafos"
+      },
+      "label": {
+        "displayName": "Rótulo",
+        "purpose": "Rótulos de formulário, tags de sugestão"
+      }
+    },
+    "shadows": [
+      {
+        "name": "modal-elevated",
+        "value": "0 16px 48px rgba(0,0,0,0.45)",
+        "purpose": "Modal de limite de perguntas"
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-standard",
+        "value": "cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Transições padrão de estado"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Botão de envio de mensagem no chat",
+      "html": "<button class=\"ds-btn-primary\" aria-label=\"Enviar pergunta\">➤</button>",
+      "css": ".ds-btn-primary { background: #F59E0B; color: #0A0A0A; padding: 9px 11px; font-weight: 600; border: none; border-radius: 8px; font-family: -apple-system, 'Inter', BlinkMacSystemFont, sans-serif; transition: background 0.2s, transform 0.2s; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; } .ds-btn-primary:hover { background: #D97706; } .ds-btn-primary:active { transform: scale(0.95); } .ds-btn-primary:focus-visible { outline: 2px solid #F59E0B; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Botões de ação secundária (logout, close, alert)",
+      "html": "<button class=\"ds-btn-secondary\" aria-label=\"Fechar\">×</button>",
+      "css": ".ds-btn-secondary { background: #1A1A1A; color: #A3A3A3; border: 1px solid rgba(255,255,255,0.1); padding: 5px 8px; font: inherit; font-size: 11px; border-radius: 7px; font-family: -apple-system, 'Inter', BlinkMacSystemFont, sans-serif; cursor: pointer; white-space: nowrap; transition: border-color 0.2s, color 0.2s; } .ds-btn-secondary:hover { border-color: #F59E0B; color: #F5F5F5; } .ds-btn-secondary:focus-visible { outline: 2px solid #F59E0B; outline-offset: 2px; }"
+    },
+    {
+      "name": "Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Campo de entrada de texto no chat",
+      "html": "<textarea class=\"ds-textarea\" rows=\"1\" placeholder=\"Pergunte sobre IBS, CBS, Simples Nacional, NFS-e...\" disabled></textarea>",
+      "css": ".ds-textarea { width: 100%; min-height: 40px; padding: 9px 11px; background: #1A1A1A; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; font-family: -apple-system, 'Inter', BlinkMacSystemFont, sans-serif; font-size: 14px; color: #F5F5F5; line-height: 1.5; resize: none; background: none; border: none; outline: none; } .ds-textarea::placeholder { color: #666666; }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Card de formulário de autenticação",
+      "html": "<div class=\"ds-card\"><div class=\"card\"><h1>Entrar no Orbite</h1><form>...</form></div></div>",
+      "css": ".ds-card { background: #111111; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 28px; }"
+    },
+    {
+      "name": "Suggestion Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Chip de sugestão de pergunta rápida",
+      "html": "<div class=\"ds-chip\" role=\"button\" tabindex=\"0\" aria-label=\"Simples Nacional\">Simples Nacional</div>",
+      "css": ".ds-chip { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 11px 13px; cursor: pointer; font-size: 10px; color: #A3A3A3; text-transform: uppercase; letter-spacing: 0.05em; transition: all 0.2s; display: flex; align-items: center; gap: 8px; width: 100%; } .ds-chip:hover { background: rgba(245,158,11,0.12); border-color: rgba(245,158,11,0.25); } .ds-chip:focus-visible { outline: 2px solid #F59E0B; outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "O Arquivo Tributário",
+    "overview": "Interface fiscal escura e séria, construída para contadores e empreendedores que precisam de respostas com base legal garantida. A paleta é restrita: fundo neutro escuro (#0A0A0A), superfícies camadas em cinza profundo, e um único acento âmbar (#F59E0B) que carrega toda a carga expressiva da marca. O âmbar aparece como botão de envio, destaque da palavra 'ite' no logotipo, chip de status e alertas de base legal — nunca disperso. A filosofia visual é a do documento oficial: informações hierárquicas, sem decoração gratuita, confiança transmitida através de clareza tipográfica e tom de voz institucional em português do Brasil.",
+    "keyCharacteristics": ["Fundo escuro com sobreposições sutis de vidro", "Um único acento âmbar em ≤10% de cada tela", "Tipografia sistema (-apple-system / Inter), sem fontes externas", "Bordas finas, sem sombras; profundidade por tonalidade de superfície", "Bordas arredondadas moderadas (12px máx)"]
+  }
+}
