@@ -26,7 +26,12 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    if (mode === 'login' && new URLSearchParams(window.location.search).has('error')) {
+    if (mode !== 'login') return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('acesso') === 'restrito') {
+      setMessage('Acesso restrito. Entre com a conta fornecida pelo administrador.')
+    }
+    if (params.has('error')) {
       setError('Não foi possível validar o link. Solicite um novo e-mail e tente novamente.')
     }
   }, [mode])
@@ -196,7 +201,6 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
           {mode === 'login' && (
             <>
               <Link href="/forgot-password">Esqueci minha senha</Link>
-              <Link href="/register">Criar conta</Link>
             </>
           )}
           {mode === 'register' && <Link href="/login">Já tenho uma conta</Link>}

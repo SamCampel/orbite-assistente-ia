@@ -7,6 +7,15 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/
 
 export async function POST(request: NextRequest) {
+  // Cadastro público desativado: contas são criadas manualmente pelo administrador no Supabase.
+  return NextResponse.json(
+    { error: 'Acesso restrito. Entre com a conta fornecida pelo administrador.', code: 'REGISTRATION_DISABLED' },
+    { status: 403 },
+  )
+}
+
+// Código anterior, mantido inativo para reativação futura.
+async function legacyRegister(request: NextRequest) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
     console.error('Cadastro indisponível: variáveis públicas do Supabase ausentes no servidor.')
     return NextResponse.json({

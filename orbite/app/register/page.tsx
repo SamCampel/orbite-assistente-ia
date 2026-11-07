@@ -1,5 +1,6 @@
-import AuthForm from '../components/AuthForm'
+import { redirect } from 'next/navigation'
 
+// Cadastro público desativado: contas são criadas manualmente pelo administrador no Supabase.
 export default function RegisterPage() {
-  return <AuthForm mode="register" />
+  redirect('/login?acesso=restrito')
 }
