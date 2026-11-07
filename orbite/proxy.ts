@@ -105,7 +105,9 @@ export async function proxy(request: NextRequest) {
   })
 
   const { data: { user }, error } = await supabase.auth.getUser()
-  if (error) console.error('Falha ao validar sessão Supabase:', error)
+  if (error && error.name !== 'AuthSessionMissingError') {
+    console.error('Falha ao validar sessão Supabase:', error)
+  }
 
   if (protectedPath && !user) {
     if (request.nextUrl.pathname.startsWith('/api/')) {
