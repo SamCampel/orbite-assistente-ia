@@ -11,12 +11,12 @@ export default function SupportContact({ variant = 'footer' }: SupportContactPro
         href="https://wa.me/5511912470733"
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Falar com o Suporte pelo WhatsApp"
+        aria-label="Falar com o suporte pelo WhatsApp"
       >
-        Falar com o Suporte
+        Falar com o suporte
       </a>
       <a href="mailto:campelosystems@gmail.com" aria-label="Enviar e-mail para o suporte">
-        Enviar E-mail
+        Enviar e-mail
       </a>
     </div>
   )

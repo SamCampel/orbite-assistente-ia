@@ -351,7 +351,7 @@ export default function Home() {
           <span className={styles.logoName}>Orb<span>ite</span></span>
         </div>
         <div className={styles.headerTagline}>
-          <strong>Não é um chatbot genérico.</strong>
+          <strong>Não é um chatbot genérico.</strong>{' '}
           Respostas com base na legislação vigente, sempre com fonte.
         </div>
         {currentPlan !== null && (
@@ -468,7 +468,7 @@ export default function Home() {
       {alertVisible && (
         <div className={styles.alert}>
           <Warning size={16} />
-          <span><strong>Mudança na legislação —</strong> Testes IBS/CBS iniciados em ago/2026. Prazo opção Simples 2027: set/2026.</span>
+          <span><strong>Simples Nacional 2027 —</strong> A opção pelo regime regular de IBS/CBS para o 1º semestre encerrou em 30/10/2026; o cancelamento vai até 20/12/2026. Próxima janela: março de 2027, com efeitos no 2º semestre.</span>
           <button onClick={() => setAlertVisible(false)} aria-label="Fechar alerta">
             <Close size={16} />
           </button>
