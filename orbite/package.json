@@ -27,7 +27,7 @@
     "@types/react": "^18",
     "pg": "^8.23.1",
     "typescript": "^5",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "uuid": "^11.1.1"
