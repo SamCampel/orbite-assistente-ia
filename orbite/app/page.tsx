@@ -2,6 +2,7 @@
 import ExcelJS from 'exceljs'
 import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import SupportContact from './components/SupportContact'
 import { CheckCircle, Shield, FileText, ChartBar, ClipboardCheck, ChartIcon, UploadCloud, Warning, ArrowRight, Close } from './components/icons'
 import { createClient } from '@/lib/supabase/client'
@@ -363,15 +364,10 @@ export default function Home() {
           </div>
         )}
         <SupportContact variant="header" />
-        <a
-          className={styles.landingLink}
-          href="https://orbite-lp.vercel.app/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Conheça a Orbite
+        <Link className={styles.landingLink} href="/blog">
+          Blog
           <ArrowRight size={14} />
-        </a>
+        </Link>
         <div className={styles.headerBadge}>
           <div className={styles.dot} />
           Assistente Fiscal
