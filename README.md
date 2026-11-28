@@ -1,5 +1,7 @@
 # Orbite — Assistente Fiscal
 
+[![CI](https://github.com/SamCampel/orbite-assistente-ia/actions/workflows/ci.yml/badge.svg)](https://github.com/SamCampel/orbite-assistente-ia/actions/workflows/ci.yml)
+
 Assistente fiscal com inteligência artificial para a Reforma Tributária brasileira. Responde exclusivamente com base na legislação tributária vigente, cita sempre a fonte de cada resposta e permite importar e analisar planilhas fiscais (CSV, Excel, TXT).
 
 **Stack:** Next.js 16, React 18, TypeScript, Supabase Auth + PostgreSQL, OpenRouter (Claude via API), ExcelJS.
