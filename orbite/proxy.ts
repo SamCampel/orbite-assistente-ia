@@ -1,11 +1,13 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextRequest, NextResponse } from 'next/server'
 
-const PUBLIC_PATHS = ['/login', '/register', '/forgot-password', '/reset-password', '/auth/callback']
+// Páginas de quem ainda não entrou: um usuário já logado que abre uma delas
+// vai para o app. Ficam de fora /reset-password (o link de recuperação cria
+// a sessão ANTES de a pessoa digitar a nova senha) e /auth/callback.
+const LOGGED_OUT_ONLY_PATHS = ['/login', '/register', '/forgot-password']
 
-function isPublicPath(pathname: string) {
-  return PUBLIC_PATHS.some(path => pathname === path || pathname.startsWith(`${path}/`)) ||
-    pathname.startsWith('/api/auth/')
+export function shouldSendLoggedInUserHome(pathname: string) {
+  return LOGGED_OUT_ONLY_PATHS.some(path => pathname === path || pathname.startsWith(`${path}/`))
 }
 
 function isProtectedPath(pathname: string) {
@@ -123,7 +125,7 @@ export async function proxy(request: NextRequest) {
     return applySecurityHeaders(NextResponse.redirect(loginUrl), request, nonce)
   }
 
-  if (user && isPublicPath(request.nextUrl.pathname) && !request.nextUrl.pathname.startsWith('/api/')) {
+  if (user && shouldSendLoggedInUserHome(request.nextUrl.pathname)) {
     const homeUrl = request.nextUrl.clone()
     homeUrl.pathname = '/'
     homeUrl.search = ''
