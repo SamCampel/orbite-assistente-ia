@@ -19,6 +19,7 @@ https://orbite-lp.vercel.app/
 - [Começando localmente](#começando-localmente)
 - [Variáveis de ambiente](#variáveis-de-ambiente)
 - [Banco de dados (Supabase)](#banco-de-dados-supabase)
+- [Testes](#testes)
 - [Deploy na Vercel](#deploy-na-vercel)
 - [Rotas e API](#rotas-e-api)
 - [Design system](#design-system)
@@ -151,6 +152,18 @@ where owner_id = (
 ```
 
 ---
+
+## Testes
+
+```bash
+cd orbite
+npm test                      # testes da rota /api/chat (Supabase e OpenRouter simulados)
+TEST_DATABASE_URL=postgres://postgres@localhost:5432/postgres npm test   # inclui as funções SQL de cota
+```
+
+- `tests/chat-route.test.ts`: login, validação das mensagens, plano, cota e streaming da rota `/api/chat`.
+- `tests/db/quota.test.ts`: aplica todas as migrations num Postgres limpo e testa `increment_questions_used` e `get_current_plan` (limite do plano grátis, janela de 24h, planos pagos, admin, isolamento entre usuários). Sem `TEST_DATABASE_URL` esses testes são pulados.
+- O CI roda tudo, com um Postgres temporário, em cada push e Pull Request.
 
 ## Deploy na Vercel
 
