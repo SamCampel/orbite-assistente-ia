@@ -1,0 +1,50 @@
+name: CI
+
+# Roda em todo push na main e em todo Pull Request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Se você enviar outro commit na mesma branch, o CI antigo é cancelado.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Type-check e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: orbite
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      # Valores falsos só para o build compilar. Nenhum segredo real é usado
+      # no CI; as chaves de verdade ficam apenas na Vercel.
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: orbite/package-lock.json
+
+      - name: Instalar dependências (exatamente as do package-lock)
+        run: npm ci
+
+      - name: Verificar tipos do TypeScript
+        run: npm run typecheck
+
+      - name: Procurar vulnerabilidades altas ou críticas
+        run: npm audit --audit-level=high --omit=dev
+
+      - name: Build de produção
+        run: npm run build
