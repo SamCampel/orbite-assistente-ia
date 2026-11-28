@@ -19,6 +19,8 @@ https://orbite-lp.vercel.app/
 - [Começando localmente](#começando-localmente)
 - [Variáveis de ambiente](#variáveis-de-ambiente)
 - [Banco de dados (Supabase)](#banco-de-dados-supabase)
+- [Blog](#blog)
+- [Login com Google](#login-com-google)
 - [Testes](#testes)
 - [Deploy na Vercel](#deploy-na-vercel)
 - [Rotas e API](#rotas-e-api)
@@ -152,6 +154,23 @@ where owner_id = (
 ```
 
 ---
+
+## Blog
+
+Blog público em `/blog`, aberto sem login e linkado no cabeçalho do app e na landing page.
+
+- **Somente leitura:** não há comentários nem formulários. Os posts ficam em `orbite/lib/blog/posts.ts` e só entram no ar por Pull Request, passando pelo CI e pela proteção da `main` — ninguém de fora consegue publicar nada.
+- **Novo post:** adicione um item ao array `POSTS` (slug, título, descrição, data, tags e o texto em Markdown). Toda afirmação sobre a lei deve citar a norma, como nas respostas do assistente.
+
+## Login com Google
+
+O botão "Entrar com Google" só aparece quando `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`. Para ativar:
+
+1. **Google Cloud Console** → APIs e serviços → Credenciais → Criar ID do cliente OAuth (aplicativo da Web). Em "URIs de redirecionamento autorizados", use a *Callback URL* que o Supabase mostra no passo 2 (`https://<projeto>.supabase.co/auth/v1/callback`).
+2. **Supabase** → Authentication → Providers → Google: ative e cole o Client ID e o Client Secret.
+3. **Supabase** → Authentication → URL Configuration: confirme que `https://orbite-assistente-ia.vercel.app/auth/callback` está em *Redirect URLs*.
+4. **Importante — cadastro restrito:** em Authentication → Sign In / Providers, mantenha **"Allow new users to sign up" desligado**. Assim o Google só entra em contas que você já criou (mesmo e-mail); um e-mail desconhecido é recusado.
+5. **Vercel** → Settings → Environment Variables: `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true` e faça um novo deploy.
 
 ## Testes
 
