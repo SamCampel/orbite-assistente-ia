@@ -124,7 +124,7 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
   return (
     <main className={styles.page}>
       <section className={styles.card} aria-labelledby="auth-title">
-        <Link className={styles.brand} href="/" aria-label="Orbite - página inicial">
+        <Link className={styles.brand} href="/" aria-label="Orbite — página inicial">
           Orb<span>ite</span>
         </Link>
         <h1 id="auth-title">{TITLES[mode]}</h1>
