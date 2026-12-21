@@ -468,7 +468,7 @@ export default function Home() {
       {alertVisible && (
         <div className={styles.alert}>
           <Warning size={16} />
-          <span><strong>Simples Nacional 2027 —</strong> A opção pelo regime regular de IBS/CBS para o 1º semestre encerrou em 30/10/2026; o cancelamento vai até 20/12/2026. Próxima janela: março de 2027, com efeitos no 2º semestre.</span>
+          <span><strong>Simples Nacional 2027 —</strong> Próxima janela para optar pelo regime regular de IBS/CBS (ou renunciar a ele): de 1º a 31/03/2027, com efeitos a partir de 1º/07/2027.</span>
           <button onClick={() => setAlertVisible(false)} aria-label="Fechar alerta">
             <Close size={16} />
           </button>
